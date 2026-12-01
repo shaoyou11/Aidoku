@@ -15,6 +15,11 @@ struct SettingsView: View {
     @State private var categoriesAndGroups: [String] = []
     @State private var categoriesLoaded = false
 
+    @ObservedObject private var recapManager = YearInReviewManager.shared
+    @StateObject private var recapButtonHidden = UserDefaultsBool(key: AppSettings.flags.dismissedYearInReview2026.key)
+    @State private var showRecapSheet = false
+    @State private var showRecapHiddenAlert = false
+
     @State private var searchText: String = ""
     @State private var searchEnabled = false
     @State private var searchFocused: Bool? = false
@@ -30,8 +35,14 @@ extension SettingsView {
     var body: some View {
         List {
             if searchText.isEmpty {
+                if recapManager.isAvailable && !recapButtonHidden.value {
+                    Group {
+                        yearInReviewButton
+                    }
+                }
                 ForEach(Self.settings.indices.filter { !isIncognitoGroup(Self.settings[$0]) }, id: \.self) { offset in
-                    SettingView(setting: Self.settings[offset], onChange: onSettingChange)
+                    let setting = Self.settings[offset]
+                    SettingView(setting: setting, onChange: onSettingChange)
                         .settingPageContent(pageContentHandler)
                         .settingCustomContent(customContentHandler)
                 }
@@ -147,6 +158,20 @@ extension SettingsView {
         .onChange(of: searchText) { _ in
             search()
         }
+        .animation(.default, value: recapManager.isAvailable)
+        .fullScreenCover(isPresented: $showRecapSheet) {
+            if let snapshot = recapManager.snapshot, let summary = snapshot.summary {
+                YearInReviewView(summary: summary, timeZone: TimeZone(identifier: snapshot.timeZoneIdentifier) ?? .current)
+            }
+        }
+        .alert(NSLocalizedString("YEAR_IN_REVIEW_HIDDEN"), isPresented: $showRecapHiddenAlert) {
+            Button(NSLocalizedString("OK"), role: .cancel) {}
+        } message: {
+            Text(NSLocalizedString("YEAR_IN_REVIEW_HIDDEN_MESSAGE"))
+        }
+        .task {
+            await recapManager.refresh()
+        }
         .task {
             guard !categoriesLoaded else { return }
             await updateCategories()
@@ -156,6 +181,20 @@ extension SettingsView {
                 await updateCategories()
             }
         }
+    }
+
+    @ContentBuilder
+    var yearInReviewButton: some View {
+        YearInReviewOpenCell {
+            showRecapSheet = true
+        } onClose: {
+            withAnimation {
+                recapButtonHidden.value = true
+            }
+            showRecapHiddenAlert = true
+        }
+        .listRowInsets(.zero)
+        .foregroundStyle(.primary)
     }
 }
 
@@ -319,6 +358,7 @@ extension SettingsView {
                         }
                         await SourceManager.shared.clearSources()
                         await SourceManager.shared.clearSourceLists()
+                        await YearInReviewManager.shared.clear()
                         NotificationCenter.default.post(name: .updateLibrary, object: nil)
                         NotificationCenter.default.post(name: .updateHistory, object: nil)
                         NotificationCenter.default.post(name: .updateTrackers, object: nil)

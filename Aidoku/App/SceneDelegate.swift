@@ -68,6 +68,10 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) {
         NASSyncManager.shared.startAutomaticSync()
         contentHideView.removeFromSuperview()
+
+        Task {
+            await YearInReviewManager.shared.generateIfAvailable()
+        }
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
