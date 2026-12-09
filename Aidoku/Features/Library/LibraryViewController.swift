@@ -188,6 +188,7 @@ class LibraryViewController: OldMangaCollectionViewController {
 
     private let categoryTitleView = LibraryCategorySelectionHeader(frame: CGRect(x: 0, y: 0, width: 140, height: 44))
     private let shelfRefreshIndicator = ShelfRefreshProgressView()
+    private weak var shelfRefreshIndicatorContainer: UIStackView?
     private var displayedShelfProgress: Float?
     private var shelfRefreshFeedbackTask: Task<Void, Never>?
     private let shelfRefreshPercentage: UILabel = {
@@ -203,9 +204,11 @@ class LibraryViewController: OldMangaCollectionViewController {
     }()
     private lazy var shelfTitleButton: UIButton = {
         let button = UIButton(type: .system)
-        var config = UIButton.Configuration.plain()
+        var config: UIButton.Configuration
+        if #available(iOS 26, *) { config = .glass() }
+        else { config = .plain() }
         config.baseForegroundColor = .label
-        config.contentInsets = .zero
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 9)
         config.titleLineBreakMode = .byTruncatingTail
         config.image = UIImage(systemName: "chevron.down.circle.fill", withConfiguration:
             UIImage.SymbolConfiguration(pointSize: 17).applying(
@@ -231,7 +234,16 @@ class LibraryViewController: OldMangaCollectionViewController {
         shelfRefreshIndicator.isAccessibilityElement = true
         shelfRefreshIndicator.accessibilityLabel = NSLocalizedString("REFRESHING_LIBRARY")
         shelfRefreshIndicator.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let stack = UIStackView(arrangedSubviews: [shelfTitleButton, shelfRefreshIndicator, shelfRefreshPercentage])
+        let progressStack = UIStackView(arrangedSubviews: [shelfRefreshIndicator, shelfRefreshPercentage])
+        progressStack.axis = .horizontal
+        progressStack.alignment = .center
+        progressStack.spacing = 5
+        shelfRefreshIndicator.isHidden = false
+        shelfRefreshPercentage.isHidden = false
+        progressStack.alpha = 0
+        progressStack.accessibilityElementsHidden = true
+        let stack = UIStackView(arrangedSubviews: [shelfTitleButton, progressStack])
+        shelfRefreshIndicatorContainer = progressStack
         stack.axis = .horizontal
         stack.alignment = .center
         stack.spacing = 8
@@ -248,8 +260,8 @@ class LibraryViewController: OldMangaCollectionViewController {
             shelfRefreshIndicator.accessibilityLabel = NSLocalizedString("REFRESHING_LIBRARY")
             shelfRefreshIndicator.accessibilityValue = "\(Int(fraction * 100))%"
             shelfRefreshPercentage.text = "\(Int(fraction * 100))%"
-            shelfRefreshPercentage.isHidden = false
             shelfRefreshIndicator.setProgress(fraction)
+            showShelfRefreshFeedback(true)
         } else {
             guard let previous = displayedShelfProgress else { return }
             displayedShelfProgress = nil
@@ -267,11 +279,25 @@ class LibraryViewController: OldMangaCollectionViewController {
     }
 
     private func hideShelfRefreshFeedback() {
-        shelfRefreshIndicator.reset()
-        shelfRefreshIndicator.accessibilityValue = nil
-        shelfRefreshPercentage.isHidden = true
-        shelfRefreshPercentage.text = nil
-        shelfTitleView.invalidateIntrinsicContentSize()
+        showShelfRefreshFeedback(false)
+    }
+
+    private func showShelfRefreshFeedback(_ visible: Bool) {
+        _ = shelfTitleView
+        guard let container = shelfRefreshIndicatorContainer else { return }
+        let alpha: CGFloat = visible ? 1 : 0
+        guard container.alpha != alpha else { return }
+        container.accessibilityElementsHidden = !visible
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.18,
+                       delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            container.alpha = alpha
+        } completion: { [weak self] _ in
+            guard !visible, self?.displayedShelfProgress == nil else { return }
+            self?.shelfRefreshIndicator.reset()
+            self?.shelfRefreshIndicator.isHidden = false
+            self?.shelfRefreshIndicator.accessibilityValue = nil
+            self?.shelfRefreshPercentage.text = nil
+        }
     }
 
     private func updateShelfTitle() {
