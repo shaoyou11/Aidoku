@@ -10,32 +10,6 @@ import LocalAuthentication
 import SwiftUI
 import AidokuRunner
 
-// UINavigationBar needs an intrinsic width for custom title views. UIStackView alone
-// may be offered a narrow frame and wrap a configured button's Chinese title.
-private final class ShelfNavigationTitleView: UIView {
-    private let content: UIStackView
-
-    init(content: UIStackView) {
-        self.content = content
-        super.init(frame: .zero)
-        addSubview(content)
-        content.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: leadingAnchor),
-            content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.topAnchor.constraint(equalTo: topAnchor),
-            content.bottomAnchor.constraint(equalTo: bottomAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override var intrinsicContentSize: CGSize {
-        let size = content.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        return CGSize(width: ceil(size.width), height: max(44, ceil(size.height)))
-    }
-}
-
 private final class ShelfRefreshPercentageLabel: UILabel {
     override var intrinsicContentSize: CGSize {
         var size = super.intrinsicContentSize
@@ -194,7 +168,6 @@ class LibraryViewController: OldMangaCollectionViewController {
 
     private let categoryTitleView = LibraryCategorySelectionHeader(frame: CGRect(x: 0, y: 0, width: 140, height: 44))
     private let shelfRefreshIndicator = ShelfRefreshProgressView()
-    private weak var shelfRefreshIndicatorContainer: UIStackView?
     private var displayedShelfProgress: Float?
     private var shelfRefreshFeedbackTask: Task<Void, Never>?
     private let shelfRefreshPercentage: UILabel = {
@@ -208,35 +181,7 @@ class LibraryViewController: OldMangaCollectionViewController {
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
         return label
     }()
-    private lazy var shelfTitleButton: UIButton = {
-        let button = UIButton(type: .system)
-        var config: UIButton.Configuration
-        if #available(iOS 26, *) { config = .glass() }
-        else { config = .plain() }
-        config.baseForegroundColor = .label
-        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 9, bottom: 0, trailing: 9)
-        config.titleLineBreakMode = .byTruncatingTail
-        config.image = UIImage(systemName: "chevron.down.circle.fill", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 17).applying(
-                UIImage.SymbolConfiguration(paletteColors: [.secondaryLabel, .tertiarySystemFill])))
-        config.imagePlacement = .trailing
-        config.imagePadding = 7
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var result = attributes
-            result.font = ShelfTitleStyle.uiFont
-            return result
-        }
-        button.configuration = config
-        button.titleLabel?.numberOfLines = 1
-        button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        button.showsMenuAsPrimaryAction = true
-        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
-            completion(self?.makeShelfMenu().children ?? [])
-        }])
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        return button
-    }()
-    private lazy var shelfTitleView: ShelfNavigationTitleView = {
+    private lazy var shelfProgressItem: UIBarButtonItem = {
         shelfRefreshIndicator.isAccessibilityElement = true
         shelfRefreshIndicator.accessibilityLabel = NSLocalizedString("REFRESHING_LIBRARY")
         shelfRefreshIndicator.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -248,12 +193,9 @@ class LibraryViewController: OldMangaCollectionViewController {
         shelfRefreshPercentage.isHidden = false
         progressStack.alpha = 0
         progressStack.accessibilityElementsHidden = true
-        let stack = UIStackView(arrangedSubviews: [shelfTitleButton, progressStack])
-        shelfRefreshIndicatorContainer = progressStack
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.spacing = 8
-        return ShelfNavigationTitleView(content: stack)
+        let item = UIBarButtonItem(customView: progressStack)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        return item
     }()
     private let librarySearchController = UISearchController(searchResultsController: nil)
 
@@ -262,6 +204,9 @@ class LibraryViewController: OldMangaCollectionViewController {
             shelfRefreshFeedbackTask?.cancel()
             shelfRefreshFeedbackTask = nil
             let fraction = progress.isFinite ? min(1, max(0, progress)) : 0
+            // Avoid restarting the ring animation for every book in the same percent.
+            if let previous = displayedShelfProgress, previous > 0, fraction > 0,
+               Int(previous * 100) == Int(fraction * 100) { return }
             displayedShelfProgress = fraction
             shelfRefreshIndicator.accessibilityLabel = NSLocalizedString("REFRESHING_LIBRARY")
             shelfRefreshIndicator.accessibilityValue = "\(Int(fraction * 100))%"
@@ -281,7 +226,6 @@ class LibraryViewController: OldMangaCollectionViewController {
                 }
             } else { hideShelfRefreshFeedback() }
         }
-        shelfTitleView.invalidateIntrinsicContentSize()
     }
 
     private func hideShelfRefreshFeedback() {
@@ -289,8 +233,10 @@ class LibraryViewController: OldMangaCollectionViewController {
     }
 
     private func showShelfRefreshFeedback(_ visible: Bool) {
-        _ = shelfTitleView
-        guard let container = shelfRefreshIndicatorContainer else { return }
+        if visible && !isEditing && navigationItem.rightBarButtonItems?.first !== shelfProgressItem {
+            navigationItem.rightBarButtonItems = [shelfProgressItem] + (navigationItem.rightBarButtonItems ?? [])
+        }
+        guard let container = shelfProgressItem.customView else { return }
         let alpha: CGFloat = visible ? 1 : 0
         guard container.alpha != alpha else { return }
         container.accessibilityElementsHidden = !visible
@@ -299,6 +245,9 @@ class LibraryViewController: OldMangaCollectionViewController {
             container.alpha = alpha
         } completion: { [weak self] _ in
             guard !visible, self?.displayedShelfProgress == nil else { return }
+            if let self, self.navigationItem.rightBarButtonItems?.first === self.shelfProgressItem {
+                self.navigationItem.rightBarButtonItems = self.navigationItem.rightBarButtonItems?.filter { $0 !== self.shelfProgressItem }
+            }
             self?.shelfRefreshIndicator.reset()
             self?.shelfRefreshIndicator.isHidden = false
             self?.shelfRefreshIndicator.accessibilityValue = nil
@@ -308,16 +257,7 @@ class LibraryViewController: OldMangaCollectionViewController {
 
     private func updateShelfTitle() {
         let title = categoryTitleView.selectionTitle ?? NSLocalizedString("LIBRARY")
-        let changed = shelfTitleButton.configuration?.title != title
-        navigationItem.title = title
-        let update: () -> Void = { self.shelfTitleButton.configuration?.title = title }
-        if changed, shelfTitleButton.window != nil {
-            UIView.transition(with: shelfTitleButton, duration: UIAccessibility.isReduceMotionEnabled ? 0.1 : 0.18,
-                              options: [.transitionCrossDissolve, .allowAnimatedContent, .beginFromCurrentState],
-                              animations: update)
-        } else { update() }
-        shelfTitleView.invalidateIntrinsicContentSize()
-        navigationItem.titleView = shelfTitleView
+        if navigationItem.title != title { navigationItem.title = title }
     }
 
     private lazy var refreshControl = UIRefreshControl()
@@ -446,7 +386,9 @@ class LibraryViewController: OldMangaCollectionViewController {
 
         // Keep category selection in the navigation title, above the shelf.
         categoryTitleView.delegate = self
-        navigationItem.titleView = shelfTitleView
+        if #available(iOS 16.0, *) {
+            navigationItem.titleMenuProvider = { [weak self] _ in self?.makeShelfMenu() }
+        }
         updateHeaderCategories()
         updateHeaderLockIcons()
 
@@ -801,11 +743,14 @@ extension LibraryViewController {
                 action: #selector(stopEditing)
             )]
         } else {
-            if #available(iOS 16.0, *) {
-                navigationItem.rightBarButtonItems = []
-            } else {
+            var items: [UIBarButtonItem] = []
+            if displayedShelfProgress != nil { items.append(shelfProgressItem) }
+            if #unavailable(iOS 16.0) {
                 moreBarButton.menu = makeShelfMenu()
-                navigationItem.rightBarButtonItems = [moreBarButton]
+                items.append(moreBarButton)
+            }
+            if (navigationItem.rightBarButtonItems ?? []) != items {
+                navigationItem.rightBarButtonItems = items
             }
             navigationItem.leftBarButtonItem = nil
 
