@@ -26,7 +26,8 @@ class DoubleBadgeView: UIView {
         let badgeView = UIView()
         badgeView.isHidden = true
         badgeView.backgroundColor = tintColor
-        badgeView.layer.cornerRadius = 5
+        badgeView.layer.cornerRadius = 8
+        badgeView.layer.cornerCurve = .continuous
         badgeView.addSubview(badgeLabel)
         return badgeView
     }()
@@ -35,15 +36,16 @@ class DoubleBadgeView: UIView {
         let badgeLabel = UILabel()
         badgeLabel.textColor = .white
         badgeLabel.numberOfLines = 1
-        badgeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        badgeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         return badgeLabel
     }()
 
     private lazy var badgeView2 = {
         let badgeView = UIView()
         badgeView.isHidden = true
-        badgeView.backgroundColor = .systemIndigo
-        badgeView.layer.cornerRadius = 5
+        badgeView.backgroundColor = .darkGray
+        badgeView.layer.cornerRadius = 8
+        badgeView.layer.cornerCurve = .continuous
         badgeView.addSubview(badgeLabel2)
         return badgeView
     }()
@@ -52,7 +54,7 @@ class DoubleBadgeView: UIView {
         let badgeLabel = UILabel()
         badgeLabel.textColor = .white
         badgeLabel.numberOfLines = 1
-        badgeLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        badgeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         return badgeLabel
     }()
 
@@ -116,9 +118,9 @@ class DoubleBadgeView: UIView {
     override func tintColorDidChange() {
         badgeView.backgroundColor = tintColor
         if tintAdjustmentMode == .dimmed {
-            badgeView2.backgroundColor = .systemIndigo.grayscale()
+            badgeView2.backgroundColor = .darkGray.withAlphaComponent(0.65)
         } else {
-            badgeView2.backgroundColor = .systemIndigo
+            badgeView2.backgroundColor = .darkGray
         }
     }
 
@@ -158,20 +160,5 @@ class DoubleBadgeView: UIView {
         }
         NSLayoutConstraint.activate(badgeConstraints)
         invalidateIntrinsicContentSize()
-    }
-}
-
-private extension UIColor {
-    /// Returns a grayscale version of the color.
-    func grayscale() -> UIColor {
-        var red: CGFloat = 0
-        var green: CGFloat = 0
-        var blue: CGFloat = 0
-        var alpha: CGFloat = 0
-
-        guard getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return self }
-
-        let gray = red * 0.299 + green * 0.587 + blue * 0.114
-        return UIColor(red: gray, green: gray, blue: gray, alpha: alpha)
     }
 }

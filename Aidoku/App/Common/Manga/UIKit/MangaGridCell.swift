@@ -33,7 +33,7 @@ class MangaGridCell: UICollectionViewCell {
         contentView.layer.borderWidth = shelf ? 0 : 1
         imageView.clipsToBounds = true
         imageView.layer.cornerCurve = .continuous
-        imageView.layer.cornerRadius = shelf ? 10 : 0
+        imageView.layer.cornerRadius = shelf ? 12 : 0
         imageView.layer.borderWidth = shelf ? 0.5 : 0
         imageView.layer.borderColor = UIColor.separator.withAlphaComponent(0.18).cgColor
         overlayView.isHidden = shelf
@@ -45,7 +45,9 @@ class MangaGridCell: UICollectionViewCell {
         imageBottomConstraint?.constant = shelf ? -Self.shelfTitleHeight : 0
         titleBottomConstraint?.isActive = !shelf
         shelfTitleTopConstraint?.isActive = shelf
-        highlightView.backgroundColor = UIColor(white: 0, alpha: shelf ? 0.08 : 0.5)
+        highlightView.layer.cornerCurve = .continuous
+        highlightView.layer.cornerRadius = shelf ? 12 : layer.cornerRadius
+        highlightView.backgroundColor = UIColor(white: 0, alpha: shelf ? 0.06 : 0.5)
         setNeedsLayout()
     }
 
@@ -236,7 +238,7 @@ extension MangaGridCell {
     func highlight() {
         highlightView.alpha = 1
         guard usesLibraryShelfStyle, !UIAccessibility.isReduceMotionEnabled, !isEditing else { return }
-        UIView.animate(withDuration: 0.14, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+        UIView.animate(withDuration: 0.09, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.contentView.transform = CGAffineTransform(scaleX: 0.975, y: 0.975)
         }
     }
@@ -244,7 +246,7 @@ extension MangaGridCell {
     func unhighlight(animated: Bool = true) {
         UIView.animate(
             withDuration: animated && !UIAccessibility.isReduceMotionEnabled ? 0.28 : 0,
-            delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0,
+            delay: 0, usingSpringWithDamping: 0.83, initialSpringVelocity: 0,
             options: [.beginFromCurrentState, .allowUserInteraction]
         ) {
             self.highlightView.alpha = 0

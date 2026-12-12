@@ -129,6 +129,12 @@ private final class ShelfRefreshProgressView: UIView {
     func showCompleted() {
         setProgress(1)
         completed.isHidden = false
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        completed.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.74,
+                       initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.completed.transform = .identity
+        }
     }
 
     func reset() {
