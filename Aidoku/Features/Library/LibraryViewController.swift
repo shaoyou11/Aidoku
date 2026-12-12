@@ -645,8 +645,9 @@ class LibraryViewController: OldMangaCollectionViewController {
             ))
             // Keep explicit custom columns; use a compact three-column shelf on phones.
             if case .standard = preference, width >= 360, width < 600 { columns = 3 }
-            let gap: CGFloat = 12
-            let cardWidth = max(1, (width - 40 - gap * CGFloat(columns - 1)) / CGFloat(columns))
+            let margin: CGFloat = width < 600 ? 16 : 24
+            let gap: CGFloat = columns > 3 ? 10 : 12
+            let cardWidth = max(1, (width - 2 * margin - gap * CGFloat(columns - 1)) / CGFloat(columns))
             let height = cardWidth * 1.5 + MangaGridCell.shelfTitleHeight
             let item = NSCollectionLayoutItem(layoutSize: .init(
                 widthDimension: .fractionalWidth(1), heightDimension: .fractionalHeight(1)
@@ -657,8 +658,8 @@ class LibraryViewController: OldMangaCollectionViewController {
             )
             group.interItemSpacing = .fixed(gap)
             let section = NSCollectionLayoutSection(group: group)
-            section.contentInsets = .init(top: 20, leading: 20, bottom: 8, trailing: 20)
-            section.interGroupSpacing = 10
+            section.contentInsets = .init(top: 12, leading: margin, bottom: 12, trailing: margin)
+            section.interGroupSpacing = 14
             return section
         }
 
@@ -1535,7 +1536,7 @@ extension LibraryViewController {
                         readerViewController: readerController,
                         mangaInfo: info
                     )
-                    if #available(iOS 18.0, *) {
+                    if #available(iOS 18.0, *), !UIAccessibility.isReduceMotionEnabled {
                         navigationController.preferredTransition = .zoom { context in
                             guard
                                 let navigationController = context.zoomedViewController as? ReaderNavigationController,
@@ -1547,6 +1548,8 @@ extension LibraryViewController {
                             }
                             if let cell = cell as? MangaListCell {
                                 return cell.coverImageView
+                            } else if let grid = cell as? MangaGridCell {
+                                return grid.imageView
                             } else {
                                 return cell.contentView
                             }

@@ -33,7 +33,7 @@ class MangaGridCell: UICollectionViewCell {
         contentView.layer.borderWidth = shelf ? 0 : 1
         imageView.clipsToBounds = true
         imageView.layer.cornerCurve = .continuous
-        imageView.layer.cornerRadius = shelf ? 12 : 0
+        imageView.layer.cornerRadius = shelf ? 14 : 0
         imageView.layer.borderWidth = shelf ? 0.5 : 0
         imageView.layer.borderColor = UIColor.separator.withAlphaComponent(0.18).cgColor
         overlayView.isHidden = shelf
@@ -46,7 +46,7 @@ class MangaGridCell: UICollectionViewCell {
         titleBottomConstraint?.isActive = !shelf
         shelfTitleTopConstraint?.isActive = shelf
         highlightView.layer.cornerCurve = .continuous
-        highlightView.layer.cornerRadius = shelf ? 12 : layer.cornerRadius
+        highlightView.layer.cornerRadius = shelf ? imageView.layer.cornerRadius : layer.cornerRadius
         highlightView.backgroundColor = UIColor(white: 0, alpha: shelf ? 0.06 : 0.5)
         setNeedsLayout()
     }
@@ -340,10 +340,11 @@ extension MangaGridCell {
                         return
                     }
                     Task { @MainActor in
-                        if cached {
+                        guard response.request.imageID == self.url else { return }
+                        if cached || self.window == nil || UIAccessibility.isReduceMotionEnabled {
                             self.imageView.image = response.image
                         } else {
-                            UIView.transition(with: self.imageView, duration: 0.3, options: .transitionCrossDissolve) {
+                            UIView.transition(with: self.imageView, duration: 0.18, options: [.transitionCrossDissolve, .beginFromCurrentState, .allowUserInteraction]) {
                                 self.imageView.image = response.image
                             }
                         }

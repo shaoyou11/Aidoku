@@ -209,7 +209,7 @@ extension OldMangaCollectionViewController {
 
     func openInfoView(info: MangaInfo, zoom: Bool = true) {
         let viewController = MangaViewController(manga: info, parent: self)
-        if zoom, #available(iOS 18.0, *) {
+        if zoom, !UIAccessibility.isReduceMotionEnabled, #available(iOS 18.0, *) {
             viewController.preferredTransition = .zoom { context in
                 guard
                     let detailViewController = context.zoomedViewController as? MangaViewController,
@@ -221,6 +221,8 @@ extension OldMangaCollectionViewController {
                 }
                 if let cell = cell as? MangaListCell {
                     return cell.coverImageView
+                } else if let grid = cell as? MangaGridCell, grid.usesLibraryShelfStyle {
+                    return grid.imageView
                 } else {
                     return cell.contentView
                 }

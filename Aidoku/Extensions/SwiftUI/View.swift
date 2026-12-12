@@ -365,7 +365,7 @@ struct ShelfTitleMenu<Content: View>: View {
     var body: some View {
         Menu(content: content) {
             HStack(spacing: 7) {
-                Text(title).font(.system(size: titleSize, weight: .semibold))
+                Text(title).font(.system(size: titleSize, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
                 Image(systemName: "chevron.down.circle.fill")
                     .symbolRenderingMode(.hierarchical)
                     .font(.system(size: 17))
@@ -373,7 +373,9 @@ struct ShelfTitleMenu<Content: View>: View {
             }
             .foregroundStyle(.primary)
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }
 
