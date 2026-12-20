@@ -44,7 +44,8 @@ check('if !privacy.allows(viewModel.manga)' in manga and 'Color(uiColor: ShelfPa
 check('此漫画已隐藏' not in manga and '连续三击底部书架' not in manga,'隐私遮挡不应暴露状态或手势提示')
 lib=text('Aidoku/Features/Library/LibraryViewController.swift')
 check('navigationItem.titleMenuProvider' in lib and 'setShelfRefreshProgress' in lib and 'makeShelfMenu()' in lib,'书架标题、菜单或刷新状态定制缺失')
-check('UIBarButtonItem(customView: progressStack)' in lib and 'navigationItem.titleView =' not in lib and
+check('UIBarButtonItem(customView: progressStack)' in lib and lib.count('navigationItem.titleView =') == 1 and
+      'navigationItem.titleView = ShelfMenuButton(' in lib and
       'items.append(shelfProgressItem)' in lib,'刷新进度应独立于居中的原生书架菜单')
 check('shelfRefreshPercentage.text =' in lib and 'shelfRefreshPercentage.isHidden = false' in lib,
       '刷新进度必须可见，不能只写入无障碍信息')

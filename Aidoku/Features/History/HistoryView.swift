@@ -100,15 +100,23 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ShelfTitleMenu(title: NSLocalizedString("HISTORY")) {
-                    Button { searchEnabled = true; searchFocused = true } label: { Label("查找历史", systemImage: "magnifyingglass") }
+                    var actions = [
+                        UIAction(title: "查找历史", image: UIImage(systemName: "magnifyingglass")) { _ in
+                            searchEnabled = true
+                            searchFocused = true
+                        }
+                    ]
                     if UserDefaults.standard.bool(forKey: "History.lockHistoryTab") {
-                        Button {
+                        actions.append(UIAction(title: NSLocalizedString("TOGGLE_LOCK"),
+                                                image: UIImage(systemName: locked ? "lock" : "lock.open")) { _ in
                             if locked { Task { await unlock() } } else { locked = true }
-                        } label: { Label(NSLocalizedString("TOGGLE_LOCK"), systemImage: locked ? "lock" : "lock.open") }
+                        })
                     }
-                    Button(role: .destructive) { showClearHistoryConfirm = true } label: {
-                        Label(NSLocalizedString("CLEAR_READ_HISTORY"), systemImage: "trash")
-                    }
+                    actions.append(UIAction(title: NSLocalizedString("CLEAR_READ_HISTORY"),
+                                            image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        showClearHistoryConfirm = true
+                    })
+                    return UIMenu(children: actions)
                 }
             }
         }

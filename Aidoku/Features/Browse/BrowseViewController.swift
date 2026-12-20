@@ -38,7 +38,13 @@ class BrowseViewController: BaseTableViewController {
         navigationItem.standardAppearance = appearance
         navigationItem.scrollEdgeAppearance = appearance
         if #available(iOS 26.0, *) { tableView.topEdgeEffect.style = .soft }
-        if #available(iOS 16.0, *) { navigationItem.titleMenuProvider = { [weak self] _ in self?.browseMenu() } }
+        if #available(iOS 16.4, *) {
+            navigationItem.titleView = ShelfMenuButton(title: NSLocalizedString("BROWSE")) { [weak self] in
+                self?.browseMenu()
+            }
+        } else if #available(iOS 16.0, *) {
+            navigationItem.titleMenuProvider = { [weak self] _ in self?.browseMenu() }
+        }
         navigationItem.hidesSearchBarWhenScrolling = false
 
         // search controller

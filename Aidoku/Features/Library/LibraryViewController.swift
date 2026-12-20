@@ -258,6 +258,10 @@ class LibraryViewController: OldMangaCollectionViewController {
     private func updateShelfTitle() {
         let title = categoryTitleView.selectionTitle ?? NSLocalizedString("LIBRARY")
         if navigationItem.title != title { navigationItem.title = title }
+        if let button = navigationItem.titleView as? ShelfMenuButton, button.configuration?.title != title {
+            button.configuration?.title = title
+            button.invalidateIntrinsicContentSize()
+        }
     }
 
     private lazy var refreshControl = UIRefreshControl()
@@ -386,7 +390,11 @@ class LibraryViewController: OldMangaCollectionViewController {
 
         // Keep category selection in the navigation title, above the shelf.
         categoryTitleView.delegate = self
-        if #available(iOS 16.0, *) {
+        if #available(iOS 16.4, *) {
+            navigationItem.titleView = ShelfMenuButton(title: NSLocalizedString("LIBRARY")) { [weak self] in
+                self?.makeShelfMenu()
+            }
+        } else if #available(iOS 16.0, *) {
             navigationItem.titleMenuProvider = { [weak self] _ in self?.makeShelfMenu() }
         }
         updateHeaderCategories()

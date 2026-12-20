@@ -142,16 +142,18 @@ extension SettingsView {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ShelfTitleMenu(title: NSLocalizedString("SETTINGS")) {
-                    Toggle(NSLocalizedString("INCOGNITO_MODE"), isOn: Binding(
-                        get: { incognitoMode.value },
-                        set: { value in
+                    UIMenu(children: [
+                        UIAction(title: NSLocalizedString("INCOGNITO_MODE"), image: UIImage(systemName: "eye.slash"),
+                                 state: incognitoMode.value ? .on : .off) { _ in
+                            let value = !incognitoMode.value
                             AppSettings.general.incognitoMode.set(value)
                             NotificationCenter.default.post(name: .init(AppSettings.general.incognitoMode.key), object: value)
+                        },
+                        UIAction(title: "查找设置", image: UIImage(systemName: "magnifyingglass")) { _ in
+                            searchEnabled = true
+                            searchFocused = true
                         }
-                    ))
-                    Button { searchEnabled = true; searchFocused = true } label: {
-                        Label("查找设置", systemImage: "magnifyingglass")
-                    }
+                    ])
                 }
             }
         }
