@@ -13,6 +13,15 @@ final class PrivacyDisplayStore: ObservableObject {
     @Published private(set) var policy: PrivacyDisplayPolicy
     private var cancellables: Set<AnyCancellable> = []
     private var taps = LibraryTripleTap()
+    // Only keep the interrupted chapter in this process. Never write a private
+    // title, page or source to defaults, scene restoration or cloud storage.
+    private weak var visibleReader: ReaderViewController?
+    private var resumeReader: (@MainActor () -> ReaderViewController)?
+
+    func readerOpened(_ reader: ReaderViewController) {
+        visibleReader = reader
+        resumeReader = nil
+    }
     private var ratingsRefreshTask: Task<Void, Never>?
     private var ratingsRefreshID = UUID()
 
@@ -40,29 +49,53 @@ final class PrivacyDisplayStore: ObservableObject {
             }.store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
             .sink { [weak self] _ in
-                Task { @MainActor in self?.hideAgain() }
+                MainActor.assumeIsolated { self?.hideAgain(background: true) }
             }.store(in: &cancellables)
     }
 
     func setEnabled(_ enabled: Bool) {
+        resumeReader = nil
+        taps = LibraryTripleTap()
         policy.enabled = enabled
         policy.temporarilyRevealed = false
         UserDefaults.standard.set(enabled, forKey: "PrivacyDisplay.enabled")
         changed()
     }
 
-    func libraryTabTapped(isLibrary: Bool) {
-        if taps.tap(isLibrary: isLibrary, at: ProcessInfo.processInfo.systemUptime), policy.enabled {
+    func libraryTabTapped(isLibrary: Bool, from tabs: UITabBarController) {
+        if taps.tap(isLibrary: isLibrary, at: ProcessInfo.processInfo.systemUptime, resuming: resumeReader != nil), policy.enabled {
             policy.temporarilyRevealed.toggle()
             UISelectionFeedbackGenerator().selectionChanged()
             changed()
+            guard policy.temporarilyRevealed, resumeReader != nil else { return }
+            // Complete tab selection before presenting the new full-screen reader.
+            DispatchQueue.main.async { [weak self, weak tabs] in
+                guard let self, let tabs, self.policy.temporarilyRevealed,
+                      tabs.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                      tabs.presentedViewController == nil, let makeReader = self.resumeReader else { return }
+                self.resumeReader = nil
+                let reader = makeReader()
+                guard self.allows(reader.manga) else { return }
+                let nav = ReaderNavigationController(readerViewController: reader)
+                nav.modalPresentationStyle = .fullScreen
+                tabs.present(nav, animated: !UIAccessibility.isReduceMotionEnabled)
+            }
         }
     }
 
-    func hideAgain() {
+    func hideAgain(background: Bool = false) {
         taps = LibraryTripleTap()
         guard policy.temporarilyRevealed else { return }
-        policy.temporarilyRevealed = false
+        var hidden = policy
+        hidden.temporarilyRevealed = false
+        if background, let reader = visibleReader, reader.viewIfLoaded?.window != nil,
+           !reader.isBeingDismissed, reader.navigationController?.isBeingDismissed != true,
+           !hidden.allows(reader.manga.identifier, rating: reader.manga.contentRating == .nsfw ? 2 : -1) {
+            resumeReader = reader.makePrivateResume()
+        } else {
+            resumeReader = nil
+        }
+        policy = hidden
         changed()
     }
 

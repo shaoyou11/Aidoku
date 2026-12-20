@@ -399,6 +399,7 @@ private struct HistoryEntryCell: View, @MainActor Equatable {
                 Spacer()
             }
         }
+        .waterWave()
         .tint(.primary)
     }
 

@@ -455,8 +455,16 @@ class ReaderViewController: BaseObservingViewController {
         }
     }
 
+    func makePrivateResume() -> @MainActor () -> ReaderViewController {
+        let page = forceStartPage ?? currentPage
+        return { [source, manga, chapter] in
+            ReaderViewController(source: source, manga: manga, chapter: chapter, startPage: page > 0 ? page : nil)
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        PrivacyDisplayStore.shared.readerOpened(self)
 
         showNASReadingHintIfNeeded()
         sessionReadPages = [self.currentPage]

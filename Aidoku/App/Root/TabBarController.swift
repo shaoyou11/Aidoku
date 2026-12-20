@@ -368,7 +368,7 @@ extension TabBarController: UITabBarControllerDelegate {
         if #available(iOS 26.0, *) {
             tabSelectionFeedback.selectionChanged()
             tabSelectionFeedback.prepare()
-            PrivacyDisplayStore.shared.libraryTabTapped(isLibrary: tab.identifier == "0")
+            PrivacyDisplayStore.shared.libraryTabTapped(isLibrary: tab.identifier == "0", from: self)
         }
         if tab === tabBarController.selectedTab {
             checkForHistoryReselection()
@@ -380,7 +380,7 @@ extension TabBarController: UITabBarControllerDelegate {
         if #unavailable(iOS 26.0) {
             tabSelectionFeedback.selectionChanged()
             tabSelectionFeedback.prepare()
-            PrivacyDisplayStore.shared.libraryTabTapped(isLibrary: viewController.tabBarItem.tag == 0)
+            PrivacyDisplayStore.shared.libraryTabTapped(isLibrary: viewController.tabBarItem.tag == 0, from: self)
         }
         if viewController === selectedViewController {
             checkForHistoryReselection()

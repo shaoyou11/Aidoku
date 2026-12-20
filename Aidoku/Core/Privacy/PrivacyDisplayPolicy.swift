@@ -22,11 +22,11 @@ struct LibraryTripleTap: Sendable {
     private var previous: TimeInterval = -.infinity
     private var count = 0
 
-    mutating func tap(isLibrary: Bool, at time: TimeInterval) -> Bool {
+    mutating func tap(isLibrary: Bool, at time: TimeInterval, resuming: Bool = false) -> Bool {
         guard isLibrary else { count = 0; previous = -.infinity; return false }
         count = time - previous <= 0.45 ? count + 1 : 1
         previous = time
-        if count == 3 { count = 0; return true }
+        if count == (resuming ? 2 : 3) { count = 0; return true }
         return false
     }
 }

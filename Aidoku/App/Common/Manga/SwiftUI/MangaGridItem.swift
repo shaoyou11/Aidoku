@@ -63,7 +63,7 @@ struct MangaGridItem: View {
             // if the image is a gif, we can't use drawingGroup (static image)
             view
         } else {
-            view.drawingGroup()
+            view.drawingGroup().waterWave()
         }
     }
 

@@ -9,6 +9,7 @@ import AidokuRunner
 import Gifu
 import Nuke
 import UIKit
+import SwiftUI
 
 class MangaGridCell: UICollectionViewCell {
     var identifier: MangaIdentifier?
@@ -116,7 +117,38 @@ class MangaGridCell: UICollectionViewCell {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private weak var waveOverlay: UIView?
+    private var animatedCover = false
+
+    @objc private func tapCover(_ tap: UITapGestureRecognizer) {
+        guard #available(iOS 17, *), !isEditing, !animatedCover,
+              !UIAccessibility.isReduceMotionEnabled,
+              UserDefaults.standard.object(forKey: "waterWaveEnabled") as? Bool != false,
+              let image = imageView.image else { return }
+        let point = tap.location(in: imageView)
+        let bounds = imageView.bounds
+        guard bounds.contains(point) else { return }
+        let origin = UnitPoint(x: point.x / bounds.width, y: point.y / bounds.height)
+        waveOverlay?.removeFromSuperview()
+        let overlay = UIHostingConfiguration {
+            CoverWave(image: image, origin: origin)
+        }.margins(.all, 0).makeContentView()
+        overlay.frame = bounds
+        overlay.isUserInteractionEnabled = false
+        overlay.accessibilityElementsHidden = true
+        imageView.addSubview(overlay)
+        waveOverlay = overlay
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) { [weak overlay] in
+            overlay?.removeFromSuperview()
+        }
+    }
+
     func configure() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapCover(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        contentView.addGestureRecognizer(tap)
         contentView.clipsToBounds = true
         contentView.layer.cornerRadius = 5
         contentView.layer.borderWidth = 1
@@ -225,6 +257,8 @@ class MangaGridCell: UICollectionViewCell {
 
     override func prepareForReuse() {
         super.prepareForReuse()
+        waveOverlay?.removeFromSuperview()
+        animatedCover = false
         imageView.image = UIImage(named: "MangaPlaceholder")
         imageTask?.cancel()
         imageTask = nil
@@ -349,6 +383,7 @@ extension MangaGridCell {
                             }
                         }
                         if response.container.type == .gif, let data = response.container.data {
+                            self.animatedCover = true
                             self.imageView.animate(withGIFData: data)
                         }
                     }
@@ -364,5 +399,25 @@ extension MangaGridCell {
                     }
             }
         }
+    }
+}
+
+extension MangaGridCell: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+private struct CoverWave: View {
+    let image: UIImage
+    let origin: UnitPoint
+    @State private var pulse = 0
+    var body: some View {
+        GeometryReader { geo in
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .waterWave(trigger: pulse, origin: origin, duration: 0.38)
+        }.onAppear { pulse += 1 }
     }
 }

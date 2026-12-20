@@ -35,6 +35,7 @@ extension SettingsView {
     var body: some View {
         List {
             if searchText.isEmpty {
+                if #available(iOS 17, *) { Section { WaterWaveToggle() } }
                 if recapManager.isAvailable && !recapButtonHidden.value {
                     Group {
                         yearInReviewButton
