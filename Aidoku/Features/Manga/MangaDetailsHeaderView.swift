@@ -23,6 +23,7 @@ struct MangaDetailsHeaderView: View {
     @Binding var initialDataLoaded: Bool
 
     @Binding var bookmarked: Bool
+    @State private var shelfPulse = 0
     @Binding var hasCategories: Bool
     @Binding var coverPressed: Bool
     @Binding var chapterSortOption: ChapterSortOption
@@ -126,6 +127,8 @@ struct MangaDetailsHeaderView: View {
                             height: Self.coverWidth * 3/2
                         )
                         .id(manga.cover ?? "")
+                        .waterWave(enabled: manga.cover?.lowercased().contains(".gif") != true,
+                                   trigger: shelfPulse, origin: .bottom)
                     }
                     .buttonStyle(DarkOverlayButtonStyle())
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -439,6 +442,7 @@ struct MangaDetailsHeaderView: View {
                     manga: manga,
                     chapters: manga.chapters ?? []
                 )
+                if bookmarked { shelfPulse &+= 1 }
             }
         }
     }
