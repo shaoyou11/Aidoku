@@ -31,7 +31,13 @@ if len(sys.argv)>1 and sys.argv[1]=='compare':
 nas=text('Aidoku/Core/Sync/NASSyncManager.swift')
 check('usesCloudKitMirroring' in nas and 'icloudSync.get()' in nas,'NAS 与 iCloud 互斥保护缺失')
 privacy=text('Aidoku/Core/Privacy/PrivacyDisplayStore.swift')
-check('UIApplication.didEnterBackgroundNotification' in privacy and 'self?.hideAgain()' in privacy,'后台自动隐藏保护缺失')
+background = privacy.partition('UIApplication.didEnterBackgroundNotification')[2].partition('.store(in:')[0]
+hide = privacy.partition('func hideAgain(')[2].partition('func toggleMarked(')[0]
+check('self?.hideAgain(background: true)' in background and 'hidden.temporarilyRevealed = false' in hide
+      and 'policy = hidden' in hide and 'changed()' in hide, '后台自动隐藏保护缺失')
+check('if background, let reader' in hide and 'resumeReader = reader.makePrivateResume()' in hide
+      and 'self.policy.temporarilyRevealed' in privacy and 'activationState == .foregroundActive' in privacy,
+      '隐私阅读续读或前台显示保护缺失')
 check('libraryTabTapped' in privacy and 'temporarilyRevealed.toggle()' in privacy,'三击临时显示保护缺失')
 manga=text('Aidoku/Features/Manga/MangaView.swift')
 check('if !privacy.allows(viewModel.manga)' in manga and 'Color(uiColor: ShelfPageBackground.color).ignoresSafeArea()' in manga,'漫画隐私遮挡缺失')
