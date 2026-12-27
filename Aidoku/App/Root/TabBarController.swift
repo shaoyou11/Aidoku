@@ -314,8 +314,8 @@ extension TabBarController {
         libraryRootViewController?.setShelfRefreshProgress(progress)
     }
 
-    func hideAccessoryView() {
-        libraryRootViewController?.setShelfRefreshProgress(nil)
+    func hideAccessoryView(result: LibraryRefreshResult, replaceFailures: Bool) {
+        libraryRootViewController?.finishShelfRefresh(result, replaceFailures: replaceFailures)
     }
 
     override func viewDidLayoutSubviews() {

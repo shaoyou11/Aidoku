@@ -837,3 +837,7 @@
 "AUTO_SCROLL_POSITION" = "自动滚动位置";
 "POSITION_LEFT" = "左";
 "POSITION_RIGHT" = "右";
+
+"LIBRARY_REFRESH_FAILURES" = "%d 本失败";
+"LIBRARY_REFRESH_RESULT" = "新增 %d 章，%d 本更新失败。";
+"RETRY_FAILED_LIBRARY_ITEMS" = "仅重试失败项";

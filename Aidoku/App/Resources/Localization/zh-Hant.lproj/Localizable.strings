@@ -836,3 +836,7 @@
 "POSITION_RIGHT" = "右";
 "NEXT_UNREAD" = "下一個未讀項目";
 "NEXT_%i_UNREAD" = "接下來 %i 個未讀項目";
+
+"LIBRARY_REFRESH_FAILURES" = "%d 本失敗";
+"LIBRARY_REFRESH_RESULT" = "新增 %d 章，%d 本更新失敗。";
+"RETRY_FAILED_LIBRARY_ITEMS" = "僅重試失敗項目";

@@ -915,3 +915,7 @@
 "HOURS_TOTAL" = "hours total";
 "MINUTES_PER_DAY" = "minutes per day";
 "PERFECT" = "Perfect";
+
+"LIBRARY_REFRESH_FAILURES" = "%d failed";
+"LIBRARY_REFRESH_RESULT" = "%d new chapters. Could not refresh %d titles.";
+"RETRY_FAILED_LIBRARY_ITEMS" = "Retry Failed Titles Only";

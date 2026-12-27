@@ -169,6 +169,14 @@ class LibraryViewController: OldMangaCollectionViewController {
     private let categoryTitleView = LibraryCategorySelectionHeader(frame: CGRect(x: 0, y: 0, width: 140, height: 44))
     private let shelfRefreshIndicator = ShelfRefreshProgressView()
     private var displayedShelfProgress: Float?
+    private var failedRefreshIDs: Set<MangaIdentifier> = []
+    private var addedChapterCount = 0
+    private lazy var retryRefreshItem: UIBarButtonItem = {
+        let item = UIBarButtonItem(title: "", style: .plain, target: self, action: #selector(showRefreshFailures))
+        item.tintColor = .systemOrange
+        item.accessibilityHint = NSLocalizedString("RETRY_FAILED_LIBRARY_ITEMS")
+        return item
+    }()
     private var shelfRefreshFeedbackTask: Task<Void, Never>?
     private let shelfRefreshPercentage: UILabel = {
         let label = ShelfRefreshPercentageLabel()
@@ -199,7 +207,31 @@ class LibraryViewController: OldMangaCollectionViewController {
     }()
     private let librarySearchController = UISearchController(searchResultsController: nil)
 
-    func setShelfRefreshProgress(_ progress: Float?) {
+    func finishShelfRefresh(_ result: LibraryRefreshResult, replaceFailures: Bool) {
+        if result.isComplete {
+            if replaceFailures { failedRefreshIDs.removeAll() }
+            failedRefreshIDs.subtract(result.checked)
+            failedRefreshIDs.formUnion(result.failures)
+            addedChapterCount = result.newChapters
+        }
+        let successful = result.succeeded && failedRefreshIDs.isEmpty
+        setShelfRefreshProgress(nil, completed: successful)
+        if !successful { updateNavbarItems() }
+    }
+
+    @objc private func showRefreshFailures() {
+        guard !locked, !failedRefreshIDs.isEmpty, displayedShelfProgress == nil else { return }
+        let ids = failedRefreshIDs
+        let message = String(format: NSLocalizedString("LIBRARY_REFRESH_RESULT"), addedChapterCount, ids.count)
+        presentAlert(title: NSLocalizedString("LIBRARY"), message: message, actions: [
+            UIAlertAction(title: NSLocalizedString("CANCEL"), style: .cancel),
+            UIAlertAction(title: NSLocalizedString("RETRY_FAILED_LIBRARY_ITEMS"), style: .default) { [weak self] _ in
+                self?.refreshShelf(retrying: ids)
+            }
+        ])
+    }
+
+    func setShelfRefreshProgress(_ progress: Float?, completed: Bool = false) {
         if let progress {
             shelfRefreshFeedbackTask?.cancel()
             shelfRefreshFeedbackTask = nil
@@ -216,7 +248,7 @@ class LibraryViewController: OldMangaCollectionViewController {
         } else {
             guard let previous = displayedShelfProgress else { return }
             displayedShelfProgress = nil
-            if previous >= 1, viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active {
+            if completed, previous >= 1, viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active {
                 shelfRefreshIndicator.showCompleted()
                 shelfRefreshIndicator.accessibilityLabel = NSLocalizedString("DONE")
                 shelfRefreshFeedbackTask = Task { @MainActor [weak self] in
@@ -234,7 +266,8 @@ class LibraryViewController: OldMangaCollectionViewController {
 
     private func showShelfRefreshFeedback(_ visible: Bool) {
         if visible && !isEditing && navigationItem.rightBarButtonItems?.first !== shelfProgressItem {
-            navigationItem.rightBarButtonItems = [shelfProgressItem] + (navigationItem.rightBarButtonItems ?? [])
+            let otherItems = (navigationItem.rightBarButtonItems ?? []).filter { $0 !== retryRefreshItem }
+            navigationItem.rightBarButtonItems = [shelfProgressItem] + otherItems
         }
         guard let container = shelfProgressItem.customView else { return }
         let alpha: CGFloat = visible ? 1 : 0
@@ -402,6 +435,8 @@ class LibraryViewController: OldMangaCollectionViewController {
 
         // empty text view
         emptyStackView.isHidden = true
+        emptyStackView.buttonText = NSLocalizedString("REMOVE_FILTER")
+        emptyStackView.addButtonTarget(self, action: #selector(clearShelfFilters), for: .touchUpInside)
         view.addSubview(emptyStackView)
 
         // locked text view
@@ -754,6 +789,10 @@ extension LibraryViewController {
         } else {
             var items: [UIBarButtonItem] = []
             if displayedShelfProgress != nil { items.append(shelfProgressItem) }
+            else if !locked && !failedRefreshIDs.isEmpty {
+                retryRefreshItem.title = String(format: NSLocalizedString("LIBRARY_REFRESH_FAILURES"), failedRefreshIDs.count)
+                items.append(retryRefreshItem)
+            }
             if #unavailable(iOS 16.0) {
                 moreBarButton.menu = makeShelfMenu()
                 items.append(moreBarButton)
@@ -821,9 +860,10 @@ extension LibraryViewController {
             let width = min(340, max(180, view.bounds.width - 64))
             emptyStackView.setIllustration(image, size: CGSize(width: width, height: width * image.size.height / image.size.width))
         }
-        emptyStackView.title = viewModel.currentCategory == nil
-            ? NSLocalizedString("LIBRARY_EMPTY")
-            : NSLocalizedString("CATEGORY_EMPTY")
+        let canClearFilters = !viewModel.actuallyEmpty && !viewModel.filters.isEmpty
+        emptyStackView.showsButton = canClearFilters
+        let emptyTitle = viewModel.currentCategory == nil ? "LIBRARY_EMPTY" : "CATEGORY_EMPTY"
+        emptyStackView.title = NSLocalizedString(canClearFilters ? "NO_RESULTS" : emptyTitle)
         emptyStackView.text = viewModel.actuallyEmpty
             ? NSLocalizedString("LIBRARY_ADD_CONTENT")
             : NSLocalizedString("LIBRARY_ADJUST_FILTERS")
@@ -861,12 +901,18 @@ extension LibraryViewController {
     }
 
     @objc func updateLibraryRefresh(refreshControl: UIRefreshControl? = nil) {
+        refreshShelf(refreshControl: refreshControl)
+    }
+
+    private func refreshShelf(refreshControl: UIRefreshControl? = nil, retrying: Set<MangaIdentifier>? = nil) {
         let isBlockedByNoWifi = AppSettings.library.updateOnlyOnWifi.get() && Reachability.getConnectionType() != .wifi
 
         Task {
-            // delay hiding refresh control to avoid buggy animation
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            refreshControl?.endRefreshing()
+            if let refreshControl {
+                // Delay the spinner dismissal only for an actual pull gesture.
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                refreshControl.endRefreshing()
+            }
 
             if isBlockedByNoWifi {
                 self.presentAlert(
@@ -881,7 +927,8 @@ extension LibraryViewController {
                                     category: nil,
                                     skipReachabilityCheck: true,
                                     forceAll: true,
-                                    isUserInitiated: true
+                                    isUserInitiated: true,
+                                    retrying: retrying
                                 )
                             }
                         }
@@ -897,7 +944,8 @@ extension LibraryViewController {
             await MangaManager.shared.backgroundRefreshLibrary(
                 category: nil,
                 forceAll: true,
-                isUserInitiated: true
+                isUserInitiated: true,
+                retrying: retrying
             )
         }
     }
@@ -987,7 +1035,9 @@ extension LibraryViewController {
 
         // handle empty library or category
         if navigationItem.searchController?.searchBar.text?.isEmpty ?? true {
-            emptyStackView.isHidden = !snapshot.itemIdentifiers.isEmpty
+            let empty = snapshot.itemIdentifiers.isEmpty
+            if empty && !locked { updateEmptyStack() }
+            emptyStackView.isHidden = !empty
         }
         collectionView.isScrollEnabled = emptyStackView.isHidden && lockedStackView.isHidden
         collectionView.refreshControl = collectionView.isScrollEnabled ? refreshControl : nil
@@ -1163,17 +1213,21 @@ extension LibraryViewController {
         }
     }
 
+    @objc private func clearShelfFilters() {
+        Task {
+            viewModel.filters = []
+            await viewModel.loadLibrary()
+            updateDataSource()
+            updateMoreMenu()
+        }
+    }
+
     func removeFilterAction() -> UIAction {
         UIAction(
             title: NSLocalizedString("REMOVE_FILTER"),
             image: UIImage(systemName: "minus.circle")
         ) { [weak self] _ in
-            Task {
-                self?.viewModel.filters = []
-                await self?.viewModel.loadLibrary()
-                self?.updateDataSource()
-                self?.updateMoreMenu()
-            }
+            self?.clearShelfFilters()
         }
     }
 

@@ -11,12 +11,35 @@ import CoreData
 import Nuke
 import UIKit
 
+struct LibraryRefreshResult: Sendable {
+    var failures: Set<MangaIdentifier> = []
+    var checked: Set<MangaIdentifier> = []
+    var newChapters = 0
+    var isComplete = false
+
+    var succeeded: Bool { isComplete && !checked.isEmpty && failures.isEmpty }
+}
+
+private struct LibraryRefreshScope {
+    let forceAll: Bool
+    let category: String?
+    let requested: Set<MangaIdentifier>?
+
+    func covers(_ other: Self) -> Bool {
+        guard other.forceAll else { return true }
+        guard forceAll, category == nil || category == other.category else { return false }
+        guard let requested else { return true }
+        return other.requested?.isSubset(of: requested) == true
+    }
+}
+
 actor MangaManager {
     static let shared = MangaManager()
 
     private static let taskIdentifier = (Bundle.main.bundleIdentifier ?? "") + ".libraryRefresh"
 
     private var libraryRefreshTask: Task<(), Never>?
+    private var activeScope: LibraryRefreshScope?
     private var libraryRefreshProgressTask: Task<(), Never>?
     private var onLibraryRefreshProgress: (@MainActor (Progress) -> Void)?
 
@@ -393,12 +416,13 @@ extension MangaManager {
         category: String? = nil,
         skipReachabilityCheck: Bool = false,
         forceAll: Bool = false,
-        isUserInitiated: Bool = false
+        isUserInitiated: Bool = false,
+        retrying: Set<MangaIdentifier>? = nil
     ) async {
         if isUserInitiated {
             // A pull-to-refresh stays in-app: no continued-processing system alert.
             await refreshLibrary(category: category, forceAll: forceAll, isUserInitiated: true,
-                                 skipReachabilityCheck: skipReachabilityCheck)
+                                 skipReachabilityCheck: skipReachabilityCheck, retrying: retrying)
             return
         }
         targetCategory = category
@@ -429,63 +453,61 @@ extension MangaManager {
         forceAll: Bool = false,
         isUserInitiated: Bool = false,
         skipReachabilityCheck: Bool? = nil,
+        retrying: Set<MangaIdentifier>? = nil,
         task: (ProgressReporting & Sendable)? = nil
     ) async {
         let tabController = await UIApplication.shared.firstKeyWindow?.rootViewController as? TabBarController
 
-        if libraryRefreshTask != nil {
-            // wait for already running library refresh
-            await libraryRefreshTask?.value
-            if isUserInitiated && forceAll {
-                // A partial scheduled run must not consume a request for the entire library.
-                await refreshLibrary(category: category, forceAll: true, isUserInitiated: true,
-                                     skipReachabilityCheck: skipReachabilityCheck, task: task)
-                return
-            }
-        } else {
-            // spawn new library refresh
-            AppSettings.flags.libraryRefreshInProgress.set(true)
-            libraryRefreshTask = Task {
-                await doLibraryRefresh(
-                    category: category,
-                    skipReachabilityCheck: skipReachabilityCheck ?? self.skipReachabilityCheck,
-                    forceAll: forceAll,
-                    isUserInitiated: isUserInitiated,
-                    task: task,
-                    refreshStarted: {
-                        await tabController?.showLibraryRefreshView()
-
-                        self.onLibraryRefreshProgress = { progress in
-                            tabController?.setLibraryRefreshProgress(Float(progress.fractionCompleted))
-                            task?.progress.totalUnitCount = progress.totalUnitCount
-                            task?.progress.completedUnitCount = progress.completedUnitCount
-                            if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
-                                task.updateTitle(
-                                    NSLocalizedString("REFRESHING_LIBRARY"),
-                                    subtitle: String(format: NSLocalizedString("%i_OF_%i"), progress.completedUnitCount, progress.totalUnitCount)
-                                )
-                            }
-                        }
-                    }
-                )
-                libraryRefreshTask = nil
-                AppSettings.flags.libraryRefreshInProgress.reset()
-            }
-            await libraryRefreshTask?.value
+        let scope = LibraryRefreshScope(forceAll: forceAll, category: category, requested: retrying)
+        while let running = libraryRefreshTask {
+            let covered = activeScope?.covers(scope) == true
+            await running.value
+            if covered || Task.isCancelled { return }
+            // A scheduled partial run cannot consume a manual request for the entire shelf.
+            // Recheck after awaiting in case another caller has already started that run.
         }
 
-        self.targetCategory = nil
-        self.skipReachabilityCheck = false
+        activeScope = scope
+        AppSettings.flags.libraryRefreshInProgress.set(true)
+        libraryRefreshTask = Task {
+            defer {
+                libraryRefreshTask = nil
+                activeScope = nil
+                onLibraryRefreshProgress = nil
+                AppSettings.flags.libraryRefreshInProgress.reset()
+            }
+            let result = await doLibraryRefresh(
+                category: category,
+                skipReachabilityCheck: skipReachabilityCheck ?? self.skipReachabilityCheck,
+                forceAll: forceAll,
+                isUserInitiated: isUserInitiated,
+                retrying: retrying,
+                task: task,
+                refreshStarted: {
+                    await tabController?.showLibraryRefreshView()
+                    self.onLibraryRefreshProgress = { progress in
+                        tabController?.setLibraryRefreshProgress(Float(progress.fractionCompleted))
+                        task?.progress.totalUnitCount = progress.totalUnitCount
+                        task?.progress.completedUnitCount = progress.completedUnitCount
+                        if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
+                            task.updateTitle(
+                                NSLocalizedString("REFRESHING_LIBRARY"),
+                                subtitle: String(format: NSLocalizedString("%i_OF_%i"), progress.completedUnitCount, progress.totalUnitCount)
+                            )
+                        }
+                    }
+                }
+            )
 
-        // wait 0.5s for final progress animation to complete
-        try? await Task.sleep(nanoseconds: 500_000_000)
-        // A forced manual run may have started while a partial run was finishing.
-        guard libraryRefreshTask == nil else { return }
-        await tabController?.hideAccessoryView()
-
-        NotificationCenter.default.post(name: .updateLibrary, object: nil)
-
-        scheduleLibraryRefresh()
+            self.targetCategory = nil
+            self.skipReachabilityCheck = false
+            await libraryRefreshProgressTask?.value
+            if result.succeeded { try? await Task.sleep(nanoseconds: 400_000_000) }
+            await tabController?.hideAccessoryView(result: result, replaceFailures: forceAll && category == nil)
+            NotificationCenter.default.post(name: .updateLibrary, object: nil)
+            scheduleLibraryRefresh()
+        }
+        await libraryRefreshTask?.value
     }
 
     /// Check if a manga should skip updating based on skip options.
@@ -555,9 +577,11 @@ extension MangaManager {
         skipReachabilityCheck: Bool,
         forceAll: Bool,
         isUserInitiated: Bool,
+        retrying: Set<MangaIdentifier>?,
         task: ProgressReporting? = nil,
         refreshStarted: (() async -> Void)? = nil
-    ) async {
+    ) async -> LibraryRefreshResult {
+        var result = LibraryRefreshResult()
         // make sure user agent and sources have loaded before doing library refresh
         _ = await UserAgentProvider.shared.getUserAgent()
         await SourceManager.shared.waitForSourcesLoad()
@@ -572,7 +596,8 @@ extension MangaManager {
 
         // ensure there are manga to update
         guard !allManga.isEmpty else {
-            return
+            result.isComplete = true
+            return result
         }
 
         // check if connected to wi-fi
@@ -581,7 +606,7 @@ extension MangaManager {
             AppSettings.library.updateOnlyOnWifi.get(),
             Reachability.getConnectionType() != .wifi
         {
-            return
+            return result
         }
 
         let skipOptions = forceAll ? [] : AppSettings.library.skipTitles.get()
@@ -595,7 +620,7 @@ extension MangaManager {
         // filter items that we should skip
         let filteredManga = await CoreDataManager.shared.container.performBackgroundTask { context in
             allManga.filter { manga in
-                !self.shouldSkip(
+                (retrying?.contains(manga.identifier) ?? true) && !self.shouldSkip(
                     manga: manga,
                     options: skipOptions,
                     forceAll: forceAll,
@@ -607,6 +632,11 @@ extension MangaManager {
         }
 
         let total = filteredManga.count
+        if let retrying {
+            // A source may have disappeared since the first attempt. Keep its failures retryable.
+            let remaining = retrying.intersection(allManga.map(\.identifier))
+            result.failures = remaining.subtracting(filteredManga.map(\.identifier))
+        }
         var completed = 0
 
         let isBackground = await UIApplication.shared.applicationState != .active
@@ -619,11 +649,13 @@ extension MangaManager {
 
             for manga in filteredManga {
                 guard !Task.isCancelled else { return results }
+                result.checked.insert(manga.identifier)
 
                 guard
                     let newManga = try? await SourceManager.shared.source(for: manga.sourceId)?
                         .getMangaUpdate(manga: manga.toNew(), needsDetails: updateMetadata, needsChapters: true)
                 else {
+                    result.failures.insert(manga.identifier)
                     completed += 1
                     progress.completedUnitCount = Int64(completed)
                     updateLibraryRefreshProgress(progress)
@@ -637,7 +669,8 @@ extension MangaManager {
                 let mangaId = manga.identifier
                 let mangaTitle = manga.title
 
-                let summary = await CoreDataManager.shared.container.performBackgroundTask { context -> NotificationManager.NewChaptersSummary? in
+                let saved = await CoreDataManager.shared.container.performBackgroundTask {
+                    context -> (summary: NotificationManager.NewChaptersSummary?, failed: Bool) in
                     guard
                         let libraryObject = CoreDataManager.shared.getLibraryManga(
                             mangaId: mangaId,
@@ -645,7 +678,7 @@ extension MangaManager {
                         ),
                         let mangaObject = libraryObject.manga
                     else {
-                        return nil
+                        return (nil, false)
                     }
 
                     // update details
@@ -654,9 +687,8 @@ extension MangaManager {
                     }
 
                     // update chapters
-                    guard let chapters = newManga.chapters, !chapters.isEmpty else { return nil }
-
-                    let newChapters = CoreDataManager.shared.setChapters(
+                    let chapters = newManga.chapters ?? []
+                    let newChapters = chapters.isEmpty ? [] : CoreDataManager.shared.setChapters(
                         chapters,
                         mangaId: mangaId,
                         context: context
@@ -686,20 +718,23 @@ extension MangaManager {
                     }
 
                     if context.hasChanges {
-                        try? context.save()
+                        do { try context.save() }
+                        catch { return (nil, true) }
                     }
 
-                    guard notifiableCount > 0 else { return nil }
+                    guard notifiableCount > 0 else { return (nil, false) }
                     let title = mangaObject.title.isEmpty ? (mangaTitle ?? "") : mangaObject.title
-                    return NotificationManager.NewChaptersSummary(
+                    return (NotificationManager.NewChaptersSummary(
                         mangaIdentifier: mangaId,
                         mangaTitle: title,
                         chapterCount: notifiableCount
-                    )
+                    ), false)
                 }
 
-                if notificationsEnabled, let summary {
-                    pendingNotifications.append(summary)
+                if saved.failed { result.failures.insert(mangaId) }
+                if let summary = saved.summary {
+                    result.newChapters += summary.chapterCount
+                    if notificationsEnabled { pendingNotifications.append(summary) }
                 }
 
                 completed += 1
@@ -721,7 +756,9 @@ extension MangaManager {
             }
         }
 
-        AppSettings.library.lastUpdated.set(Date.now)
+        result.isComplete = !Task.isCancelled && completed == total
+        if retrying == nil && result.isComplete { AppSettings.library.lastUpdated.set(Date.now) }
+        return result
     }
 
     private func updateLibraryRefreshProgress(_ progress: Progress) {

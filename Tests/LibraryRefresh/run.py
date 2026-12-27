@@ -63,11 +63,39 @@ AppSettings.library.newChapterNotificationSound.value = true
 precondition(soundValue() == .default)
 print("PASS: full manual refresh bypasses automatic skips/deadlines; missing/non-updatable sources remain excluded; manual notifications suppressed in foreground/background; sound follows setting")
 '''
+session = manager[manager.index("struct LibraryRefreshResult:"):manager.index("actor MangaManager {")]
+fixture += session.replace("private struct LibraryRefreshScope", "struct LibraryRefreshScope")
+fixture += r"""
+typealias MangaIdentifier = String
+let scheduled = LibraryRefreshScope(forceAll: false, category: nil, requested: nil)
+let full = LibraryRefreshScope(forceAll: true, category: nil, requested: nil)
+let retry = LibraryRefreshScope(forceAll: true, category: nil, requested: ["a", "b"])
+let other = LibraryRefreshScope(forceAll: true, category: nil, requested: ["c"])
+precondition(full.covers(full) && full.covers(retry))
+precondition(!scheduled.covers(full) && !scheduled.covers(retry))
+precondition(retry.covers(retry) && !retry.covers(other) && !retry.covers(full))
+var report = LibraryRefreshResult()
+precondition(!report.succeeded)
+report.checked = ["a", "b"]
+report.failures = ["b"]
+report.isComplete = true
+precondition(!report.succeeded)
+report.failures.remove("b")
+precondition(report.succeeded)
+report.isComplete = false
+precondition(!report.succeeded)
+print("PASS: duplicate refresh scopes coalesce, partial or cancelled results cannot show a success check")
+"""
 folder = Path(tempfile.mkdtemp(prefix='aidoku-refresh-tests-'))
 (folder / 'main.swift').write_text(fixture)
 subprocess.run(['xcrun', 'swift', str(folder / 'main.swift')], check=True,
                env=os.environ | {'DEVELOPER_DIR': '/Applications/Xcode.app/Contents/Developer'})
 ui = (root / 'Aidoku/Features/Library/LibraryViewController.swift').read_text()
+assert 'result.failures.insert(manga.identifier)' in manager
+assert 'retrying?.contains(manga.identifier)' in manager
+assert 'result.succeeded && failedRefreshIDs.isEmpty' in ui
+assert 'emptyStackView.showsButton = canClearFilters' in ui and ui.count('clearShelfFilters') == 3
+assert ui.count('retrying: retrying') == 2
 ui = ui[ui.index('    @objc func updateLibraryRefresh('):ui.index('    @objc func openDownloadQueue()')]
 assert ui.count('forceAll: true') == 2 and ui.count('isUserInitiated: true') == 2
 assert ui.count('category: nil') == 2 and 'currentCategory' not in ui
