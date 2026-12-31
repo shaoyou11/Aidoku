@@ -31,28 +31,31 @@ class ReaderPagedViewModel {
     }
 
     func loadPages(chapter: AidokuRunner.Chapter) async {
+        let previousChapter = self.chapter
+        self.chapter = chapter
         if preloadedChapter == chapter {
             pages = preloadedPages
             preloadedPages = []
             preloadedChapter = nil
         } else {
-            if !pages.isEmpty {
-                preloadedChapter = self.chapter
+            // keep the previous chapter's pages in case it's opened again
+            if let previousChapter, previousChapter != chapter, !pages.isEmpty {
+                preloadedChapter = previousChapter
                 preloadedPages = pages
             }
-            self.chapter = chapter
             pages = await getPages(chapter: chapter, showErrors: true)
         }
-        self.chapter = chapter
     }
 
     @discardableResult
     func preload(chapter: AidokuRunner.Chapter) async -> [Page] {
         guard preloadedChapter != chapter else { return preloadedPages }
         preloadedChapter = nil
-        preloadedPages = await getPages(chapter: chapter, showErrors: false)
-        preloadedChapter = preloadedPages.isEmpty ? nil : chapter
-        return preloadedPages
+        let pages = await getPages(chapter: chapter, showErrors: false)
+        preloadedPages = pages
+        // pages that failed to load are fetched again next time, e.g. after the source's captcha was solved
+        preloadedChapter = pages.isEmpty ? nil : chapter
+        return pages
     }
 
     private func getPages(chapter: AidokuRunner.Chapter, showErrors: Bool) async -> [Page] {

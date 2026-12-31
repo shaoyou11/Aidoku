@@ -13,10 +13,21 @@ import Foundation
         precondition(repeated.count == 2, "cached preload must return the same pages")
         await direct.loadPages(chapter: nextChapter)
         precondition(direct.chapter == nextChapter && direct.pages.count == 2, "loading a preloaded chapter must retain its NAS pages")
+        let thirdChapter = AidokuRunner.Chapter(key: "third-chapter")
+        await direct.loadPages(chapter: thirdChapter)
+        precondition(direct.chapter == thirdChapter && direct.preloadedChapter == nextChapter,
+                     "a chapter switch must retain pages under the previous chapter, not the incoming chapter")
+        await direct.loadPages(chapter: nextChapter)
+        precondition(direct.chapter == nextChapter && direct.pages.count == 2,
+                     "switching back must restore the correct previous chapter")
         NASComicManager.shared.fail = true
-        let failedPreload = await direct.preload(chapter: .init(key: "offline-chapter"))
+        let offlineChapter = AidokuRunner.Chapter(key: "offline-chapter")
+        let failedPreload = await direct.preload(chapter: offlineChapter)
         precondition(failedPreload.isEmpty && direct.preloadedChapter == nil, "failed NAS preload must not cache an empty chapter as completed")
         NASComicManager.shared.fail = false
+        let retry = await direct.preload(chapter: offlineChapter)
+        precondition(retry.count == 2 && direct.preloadedChapter == offlineChapter,
+                     "a previously failed preload must retry after recovery")
         NASComicManager.shared.linked = true
         let linked = ReaderPagedViewModel(source: nil, manga: .init(sourceKey: "local", key: "book"))
         await linked.loadPages(chapter: chapter)

@@ -12,9 +12,21 @@ struct DownloadsView: View {
     @StateObject private var viewModel = ViewModel()
     @EnvironmentObject private var path: NavigationCoordinator
 
+    @State private var editMode = EditMode.inactive
+    @State private var selectedManga: Set<MangaIdentifier> = []
+    @State private var showingRemoveConfirmation = false
+
+    private var visibleMangaIDs: Set<MangaIdentifier> {
+        Set(viewModel.downloadedManga.filter { privacy.policy.allows($0.mangaIdentifier) }.map(\.mangaIdentifier))
+    }
+
     var body: some View {
-        List {
-            Section { NavigationLink("NAS 漫画库") { NASComicLibraryView() } }
+        let list = List(selection: $selectedManga) {
+            Section {
+                NavigationLink("NAS 漫画库") { NASComicLibraryView() }
+                    .disabled(editMode == .active)
+                    .allowsHitTesting(editMode == .inactive)
+            }
             Section {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -53,6 +65,8 @@ struct DownloadsView: View {
 
             ForEach(Settings.downloadSettings, id: \.key) { setting in
                 SettingView(setting: setting)
+                    .disabled(editMode == .active)
+                    .allowsHitTesting(editMode == .inactive)
             }
 
             if viewModel.downloadedManga.isEmpty && viewModel.isLoading {
@@ -65,16 +79,23 @@ struct DownloadsView: View {
             } else {
                 ForEach(viewModel.groupedManga.filter { $0.manga.contains { privacy.policy.allows($0.mangaIdentifier) } }, id: \.source) { group in
                     Section(header: Text(group.source)) {
-                        ForEach(group.manga.filter { privacy.policy.allows($0.mangaIdentifier) }) { manga in
-                            NavigationLink(destination: DownloadedMangaView(manga: manga).environmentObject(path)) {
-                                DownloadedMangaRow(manga: manga)
-                            }
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    viewModel.delete(manga: manga)
-                                } label: {
-                                    Label(NSLocalizedString("DELETE"), systemImage: "trash")
+                        ForEach(group.manga.filter { privacy.policy.allows($0.mangaIdentifier) }, id: \.mangaIdentifier) { manga in
+                            if editMode == .inactive {
+                                NavigationLink(destination: DownloadedMangaView(manga: manga).environmentObject(path)) {
+                                    DownloadedMangaRow(manga: manga)
                                 }
+                                .swipeActions {
+                                    Button(role: .destructive) {
+                                        guard privacy.policy.allows(manga.mangaIdentifier) else { return }
+                                        viewModel.delete(manga: manga)
+                                    } label: {
+                                        Label(NSLocalizedString("DELETE"), systemImage: "trash")
+                                    }
+                                }
+                                .tag(manga.mangaIdentifier)
+                            } else {
+                                DownloadedMangaRow(manga: manga)
+                                    .tag(manga.mangaIdentifier)
                             }
                         }
                     }
@@ -82,24 +103,37 @@ struct DownloadsView: View {
             }
         }
         .refreshable {
-            await viewModel.loadDownloadedManga()
+            if editMode == .inactive {
+                await viewModel.loadDownloadedManga()
+            }
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if !viewModel.downloadedManga.isEmpty {
-                    Menu {
-                        Button(role: .destructive, action: viewModel.confirmDeleteAll) {
-                            Label(NSLocalizedString("REMOVE_ALL_DOWNLOADS"), systemImage: "trash")
-                        }
-                    } label: {
-                        MoreIcon()
-                    }
+        .onChange(of: editMode) { mode in
+            if mode == .inactive {
+                selectedManga = []
+            }
+            updateEditingChrome(isEditing: mode == .active, animated: true)
+        }
+        .onDisappear {
+            guard editMode == .active else { return }
+            editMode = .inactive
+            selectedManga = []
+            updateEditingChrome(isEditing: false, animated: false)
+        }
+        .onChange(of: visibleMangaIDs) { validIds in
+            selectedManga = selectedManga.intersection(validIds)
+            if selectedManga.isEmpty {
+                showingRemoveConfirmation = false
+            }
+            if validIds.isEmpty && editMode == .active {
+                withAnimation {
+                    editMode = .inactive
                 }
             }
         }
         .animation(.easeInOut(duration: 0.3), value: viewModel.isLoading)
         .animation(.easeInOut(duration: 0.3), value: viewModel.downloadedManga.isEmpty)
         .navigationTitle(NSLocalizedString("DOWNLOADS"))
+        .navigationBarBackButtonHidden(editMode == .active)
         .task {
             await viewModel.loadDownloadedManga()
         }
@@ -111,12 +145,143 @@ struct DownloadsView: View {
         } message: {
             Text(NSLocalizedString("REMOVE_ALL_DOWNLOADS_CONFIRM"))
         }
+        .alert(NSLocalizedString("REMOVE_DOWNLOADS"), isPresented: $showingRemoveConfirmation) {
+            Button(NSLocalizedString("CANCEL"), role: .cancel) {}
+            Button(NSLocalizedString("REMOVE"), role: .destructive) {
+                let allowedSelection = selectedManga.intersection(visibleMangaIDs)
+                guard !allowedSelection.isEmpty else { return }
+                viewModel.delete(mangaIds: allowedSelection)
+                withAnimation {
+                    editMode = .inactive
+                }
+            }
+        } message: {
+            Text(NSLocalizedString("REMOVE_DOWNLOADS_CONFIRM"))
+        }
         .alert(NSLocalizedString("METADATA_DETECTED"), isPresented: $viewModel.showingMigrateNotice) {
             Button(NSLocalizedString("OK"), role: .cancel) {
                 viewModel.migrate()
             }
         } message: {
             Text(NSLocalizedString("METADATA_DETECTED_TEXT"))
+        }
+        .environment(\.editMode, $editMode)
+        .clearsStaleListSelection(selectedManga)
+        .restoresListSelectionOnAppear($selectedManga)
+
+        if #available(iOS 26.0, *) {
+            list
+                .toolbar {
+                    toolbarContentiOS26
+                }
+        } else {
+            list
+                .toolbar {
+                    toolbarContentBase
+
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        if editMode == .active {
+                            HStack {
+                                Spacer()
+                                removeSelectedButton
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    @ContentBuilder
+    private var toolbarContentBase: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if editMode == .active {
+                let allSelected = !visibleMangaIDs.isEmpty && visibleMangaIDs.isSubset(of: selectedManga)
+                Button {
+                    if allSelected {
+                        selectedManga = []
+                    } else {
+                        selectedManga = visibleMangaIDs
+                    }
+                } label: {
+                    if allSelected {
+                        Text(NSLocalizedString("DESELECT_ALL"))
+                    } else {
+                        Text(NSLocalizedString("SELECT_ALL"))
+                    }
+                }
+                .disabled(visibleMangaIDs.isEmpty)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if editMode == .active {
+                DoneButton {
+                    withAnimation {
+                        editMode = .inactive
+                    }
+                }
+            } else if !viewModel.downloadedManga.isEmpty {
+                Menu {
+                    Button {
+                        withAnimation {
+                            editMode = .active
+                        }
+                    } label: {
+                        Label(NSLocalizedString("SELECT"), systemImage: "checkmark.circle")
+                    }
+                    Button(role: .destructive, action: viewModel.confirmDeleteAll) {
+                        Label(NSLocalizedString("REMOVE_ALL_DOWNLOADS"), systemImage: "trash")
+                    }
+                } label: {
+                    MoreIcon()
+                }
+            }
+        }
+    }
+
+    @available(iOS 26.0, *)
+    @ContentBuilder
+    private var toolbarContentiOS26: some ToolbarContent {
+        toolbarContentBase
+
+        if editMode == .active {
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+
+            ToolbarItem(placement: .bottomBar) {
+                removeSelectedButton
+            }
+        }
+    }
+
+    private var removeSelectedButton: some View {
+        Button(NSLocalizedString("REMOVE")) {
+            showingRemoveConfirmation = true
+        }
+        .disabled(selectedManga.intersection(visibleMangaIDs).isEmpty)
+    }
+
+    private func updateEditingChrome(isEditing: Bool, animated: Bool) {
+        guard let navigationController = path.navigationController else { return }
+        navigationController.setDismissGesturesEnabled(!isEditing)
+        func apply() {
+            if isEditing {
+                navigationController.isToolbarHidden = false
+            }
+            navigationController.toolbar.alpha = isEditing ? 1 : 0
+            if #available(iOS 26.0, *) {
+                navigationController.tabBarController?.isTabBarHidden = isEditing
+            }
+        }
+        if animated {
+            UIView.animate(withDuration: 0.3, animations: apply) { _ in
+                if !isEditing && editMode == .inactive {
+                    navigationController.isToolbarHidden = true
+                }
+            }
+        } else {
+            apply()
+            if !isEditing {
+                navigationController.isToolbarHidden = true
+            }
         }
     }
 }

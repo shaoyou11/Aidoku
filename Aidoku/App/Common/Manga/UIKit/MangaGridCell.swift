@@ -89,6 +89,8 @@ class MangaGridCell: UICollectionViewCell {
     private let highlightView = UIView()
 
     private var url: String?
+    private var imageUrl: URL?
+    private var downsampleWidth: CGFloat = 0
     private var imageTask: ImageTask?
     var isEditing = false
 
@@ -221,11 +223,24 @@ class MangaGridCell: UICollectionViewCell {
         if usesLibraryShelfStyle {
             imageBottomConstraint?.constant = -Self.shelfTitleHeight
         }
+
+        // reload the cover if the cell got bigger than it was downsampled for (e.g. when changing the row count)
+        if let imageUrl, bounds.width > downsampleWidth {
+            downsampleWidth = bounds.width
+            imageTask?.cancel()
+            imageTask = nil
+            Task {
+                // the cell may have been reused meanwhile
+                guard self.imageUrl == imageUrl else { return }
+                await loadImage(url: imageUrl)
+            }
+        }
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         imageView.image = UIImage(named: "MangaPlaceholder")
+        imageUrl = nil
         imageTask?.cancel()
         imageTask = nil
         highlightView.alpha = 0
@@ -298,6 +313,9 @@ extension MangaGridCell {
             return
         }
 
+        imageUrl = url
+        downsampleWidth = bounds.width
+
         self.imageView.stopAnimatingGIF()
 
         let source: AidokuRunner.Source? = if let sourceKey = identifier?.sourceKey {
@@ -319,7 +337,7 @@ extension MangaGridCell {
 
         self.url = (urlRequest.url ?? url).absoluteString
 
-        var processors: [ImageProcessing] = [DownsampleProcessor(width: bounds.width)]
+        var processors: [ImageProcessing] = [DownsampleProcessor(width: downsampleWidth)]
         if let source, source.features.processesCovers {
             processors.append(CoverInterceptorProcessor(source: source))
         }

@@ -19,7 +19,15 @@ precondition(!policy.allows(safe, rating: 2))
 precondition(policy.allows(safe, rating: 1)) // suggestive is not mislabeled as explicit
 policy.temporarilyRevealed = true
 precondition([safe, adult, manual, explicitSource].allSatisfy { policy.allows($0) })
+// A download selection made while temporarily revealed must never delete
+// hidden titles after privacy has been restored. Select All is visible-only.
+let downloadedIds = Set([safe, adult, manual, explicitSource])
+let revealedSelection = Set(downloadedIds.filter { policy.allows($0) })
+precondition(revealedSelection == downloadedIds)
 policy.temporarilyRevealed = false
+let visibleDownloads = Set(downloadedIds.filter { policy.allows($0) })
+precondition(visibleDownloads == [safe])
+precondition(revealedSelection.intersection(visibleDownloads) == [safe])
 precondition(!policy.allows(adult))
 policy.enabled = false
 precondition(policy.allows(adult, rating: 2))
